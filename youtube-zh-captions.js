@@ -2,9 +2,9 @@
  * YouTube Chinese captions fix for Shadowrocket.  https://github.com/cookiehy/youtube-zh-captions
  *
  * 1. Player response (protobuf): YouTube's iOS caption menu has no Simplified Chinese. Add it.
- *    The app normally receives this response encrypted, from an address attached to each video link.
- *    Hide that address in the lists of videos and the app asks for the readable response instead,
- *    so no video traffic has to be decrypted.
+ *    The app normally receives this response encrypted, through an address attached to each video
+ *    link or through keys in its remote configuration. Hide both and the app asks for the readable
+ *    response instead, so no video traffic has to be decrypted.
  * 2. Caption request with tlang=zh-*: YouTube answers most of these with HTTP 429. Answer it here
  *    instead: fetch the original captions, translate them sentence by sentence, and return them
  *    in the format the app asked for. If anything fails the app's own request goes through.
@@ -139,9 +139,13 @@ function patchPlayer(b) {
 }
 
 var ONESIE = 79857908, ONESIE_IOS = 146179543; // watchEndpointSupportedOnesieConfig > iosPlaybackOnesieConfig
+var ONESIE_KEYS = 146311580;                   // mediaHotConfig > onesieHotConfig
 var UNUSED = varint(536870000 * 8 + 2);        // a field number the app does not know, same length
 
-// Turns the encrypted player address of every video link into an unknown field. Works in place: nothing moves.
+var KEYS_HIDDEN = 'youtube-zh-captions.keys-hidden';
+
+// Turns the encrypted player address of every video link, and the general keys, into unknown fields.
+// Works in place: nothing moves.
 function hideEncryptedPlayer(b) {
   var inner = varint(ONESIE_IOS * 8 + 2), n = 0;
   indexOfTag(b, ONESIE).forEach(function (h) {
@@ -150,7 +154,25 @@ function hideEncryptedPlayer(b) {
     b.set(UNUSED, h);
     n++;
   });
+  indexOfTag(b, ONESIE_KEYS).forEach(function (h) {
+    var len = readVarint(b, h + UNUSED.length), end = len && len[1] + len[0];
+    if (!len || end > b.length || !(fields(b, len[1], end) || []).some(function (f) { return f.no === 2 && f.wt === 2; })) return;
+    b.set(UNUSED, h);
+    n++;
+    $persistentStore.write(String(Date.now()), KEYS_HIDDEN);
+  });
   return n;
+}
+
+// The app keeps its configuration until the hash changes. Without the hash the server sends it again,
+// so drop the hash now and then in case the app got the keys while the module was off.
+function askForConfig() {
+  if (Date.now() - Number($persistentStore.read(KEYS_HIDDEN) || 0) < 600000) return $done({});
+  var headers = {};
+  Object.keys($request.headers || {}).forEach(function (k) {
+    if (!/^x-youtube-hot-hash-data$/i.test(k)) headers[k] = $request.headers[k];
+  });
+  $done({ headers: headers });
 }
 
 /* ---------- 2. captions ---------- */
@@ -391,4 +413,6 @@ function patchResponse() {
   $done(viaBytes ? { bodyBytes: out, body: out } : { body: out });
 }
 
-if (typeof $response !== 'undefined' && $response) patchResponse(); else answerCaptions();
+if (typeof $response !== 'undefined' && $response) patchResponse();
+else if (/\/youtubei\//.test($request.url)) askForConfig();
+else answerCaptions();

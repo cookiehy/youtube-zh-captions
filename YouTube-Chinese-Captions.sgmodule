@@ -1,0 +1,18 @@
+#!name=YouTube 中文字幕修复
+#!desc=修复 YouTube App 自动翻译成中文失败：补回菜单里的「中文（简体）」，并让简体、繁体字幕正常显示。
+#!author=cookiehy
+#!homepage=https://github.com/cookiehy/youtube-zh-captions
+#!category=YouTube
+#!arguments=输出:auto,调试:false
+#!arguments-desc=输出：auto 按所选语言；simplified 始终输出简体；traditional 始终输出繁体。\n调试：true 时在脚本日志里输出更多内容。
+
+[Rule]
+AND,((PROTOCOL,UDP),(DST-PORT,443),(DOMAIN,youtubei.googleapis.com)),REJECT
+AND,((PROTOCOL,UDP),(DST-PORT,443),(DOMAIN,www.youtube.com)),REJECT
+
+[Script]
+yt-zh-menu = type=http-response,pattern=^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(player|get_watch)(\?|$),requires-body=1,max-size=-1,binary-body-mode=1,timeout=20,script-path=https://raw.githubusercontent.com/cookiehy/youtube-zh-captions/main/youtube-zh-captions.js,argument="output={{{输出}}}&debug={{{调试}}}"
+yt-zh-captions = type=http-request,pattern=^https:\/\/(www|m)\.youtube\.com\/api\/timedtext\?.*tlang=zh,timeout=60,script-path=https://raw.githubusercontent.com/cookiehy/youtube-zh-captions/main/youtube-zh-captions.js,argument="output={{{输出}}}&debug={{{调试}}}"
+
+[MITM]
+hostname = %APPEND% youtubei.googleapis.com, www.youtube.com, m.youtube.com

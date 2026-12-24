@@ -2,11 +2,13 @@
  * YouTube Chinese captions fix for Shadowrocket.  https://github.com/cookiehy/youtube-zh-captions
  *
  * 1. Player response (protobuf): YouTube's iOS caption menu has no Simplified Chinese. Add it.
+ *    The app normally receives this response encrypted, from an address attached to each video link.
+ *    Hide that address in the lists of videos and the app asks for the readable response instead,
+ *    so no video traffic has to be decrypted.
  * 2. Caption request with tlang=zh-*: YouTube answers most of these with HTTP 429. Answer it here
  *    instead: fetch the original captions, translate them sentence by sentence, and return them
  *    in the format the app asked for. If anything fails the app's own request goes through.
  */
-var VERSION = '1.0.0';
 var OPT = { output: 'auto', debug: false };
 
 (function readArgument() {
@@ -104,8 +106,8 @@ function patchRenderer(b, from, to) {
   return concat([b.subarray(from, first)].concat(add, [b.subarray(first, to)]));
 }
 
-function indexOfTag(b) {
-  var tag = varint(CAPTIONS * 8 + 2), hits = [];
+function indexOfTag(b, no) {
+  var tag = varint(no * 8 + 2), hits = [];
   for (var i = b.indexOf(tag[0]); i >= 0; i = b.indexOf(tag[0], i + 1)) {
     var j = 1;
     while (j < tag.length && b[i + j] === tag[j]) j++;
@@ -116,7 +118,7 @@ function indexOfTag(b) {
 
 // Follow the nesting down to every caption renderer and rebuild only the messages around it.
 function patchPlayer(b) {
-  var hits = indexOfTag(b);
+  var hits = indexOfTag(b, CAPTIONS);
   if (!hits.length) return null;
   function walk(from, to, depth) {
     if (depth > 12 || !hits.some(function (h) { return h >= from && h < to; })) return null;
@@ -134,6 +136,21 @@ function patchPlayer(b) {
     return concat(parts);
   }
   return walk(0, b.length, 0);
+}
+
+var ONESIE = 79857908, ONESIE_IOS = 146179543; // watchEndpointSupportedOnesieConfig > iosPlaybackOnesieConfig
+var UNUSED = varint(536870000 * 8 + 2);        // a field number the app does not know, same length
+
+// Turns the encrypted player address of every video link into an unknown field. Works in place: nothing moves.
+function hideEncryptedPlayer(b) {
+  var inner = varint(ONESIE_IOS * 8 + 2), n = 0;
+  indexOfTag(b, ONESIE).forEach(function (h) {
+    var len = readVarint(b, h + UNUSED.length);
+    if (!len || !inner.every(function (x, i) { return b[len[1] + i] === x; })) return;
+    b.set(UNUSED, h);
+    n++;
+  });
+  return n;
 }
 
 /* ---------- 2. captions ---------- */
@@ -358,15 +375,20 @@ function answerCaptions() {
   });
 }
 
-function patchMenu() {
-  var raw = $response.bodyBytes || $response.body, viaBytes = !!$response.bodyBytes, out = null;
+function patchResponse() {
+  var raw = $response.bodyBytes || $response.body, viaBytes = !!$response.bodyBytes, out = null, links = 0;
+  var what = (/\/v1\/(\w+)/.exec($request.url) || [])[1];
   try {
     if (raw instanceof ArrayBuffer) raw = new Uint8Array(raw);
-    if (raw instanceof Uint8Array) out = patchPlayer(raw);
-    debug('player response ' + (raw ? raw.length : 0) + ' bytes, ' + (out ? 'menu patched' : 'nothing to patch'));
-  } catch (e) { log('menu not patched: ' + e.message); }
+    if (raw instanceof Uint8Array) {
+      links = hideEncryptedPlayer(raw);
+      if (what === 'player' || what === 'get_watch') out = patchPlayer(raw);
+      debug(what + ' ' + raw.length + ' bytes, links ' + links + (out ? ', Simplified Chinese added' : ''));
+      if (!out && links) out = raw;
+    }
+  } catch (e) { log(what + ' not patched: ' + e.message); }
   if (!out) return $done({});
   $done(viaBytes ? { bodyBytes: out, body: out } : { body: out });
 }
 
-if (typeof $response !== 'undefined' && $response) patchMenu(); else answerCaptions();
+if (typeof $response !== 'undefined' && $response) patchResponse(); else answerCaptions();

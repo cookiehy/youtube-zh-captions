@@ -11,7 +11,7 @@ AND,((PROTOCOL,UDP),(DST-PORT,443),(DOMAIN,youtubei.googleapis.com)),REJECT
 AND,((PROTOCOL,UDP),(DST-PORT,443),(DOMAIN,www.youtube.com)),REJECT
 
 [Script]
-yt-zh-menu = type=http-response,pattern=^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(player|get_watch)(\?|$),requires-body=1,max-size=-1,binary-body-mode=1,timeout=20,script-path=https://raw.githubusercontent.com/cookiehy/youtube-zh-captions/main/youtube-zh-captions.js,argument="output={{{输出}}}&debug={{{调试}}}"
+yt-zh-menu = type=http-response,pattern=^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(player|get_watch|browse|next|search)(\?|$),requires-body=1,max-size=-1,binary-body-mode=1,timeout=20,script-path=https://raw.githubusercontent.com/cookiehy/youtube-zh-captions/main/youtube-zh-captions.js,argument="output={{{输出}}}&debug={{{调试}}}"
 yt-zh-captions = type=http-request,pattern=^https:\/\/(www|m)\.youtube\.com\/api\/timedtext\?.*tlang=zh,timeout=60,script-path=https://raw.githubusercontent.com/cookiehy/youtube-zh-captions/main/youtube-zh-captions.js,argument="output={{{输出}}}&debug={{{调试}}}"
 
 [MITM]
